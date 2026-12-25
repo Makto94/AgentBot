@@ -90,6 +90,10 @@ RETRY_BATCH_SIZE = 20
 # si ricostruisce in DEAD_TICKER_THRESHOLD scansioni.
 DEAD_TICKER_THRESHOLD = 5
 DEAD_TICKER_REPROBE_HOURS = 24
+# Oltre questa quota di download falliti il guasto è della fonte (Yahoo o la
+# rete), non dei singoli ticker: la scansione è degenerata e non conta per
+# l'esclusione, altrimenti due ore di guasto escluderebbero tutto l'universo.
+DEGENERATE_FAILURE_RATIO = 0.5
 
 _fail_streak: dict[str, int] = {}
 _dead_tickers: set[str] = set()
@@ -111,14 +115,25 @@ def _tickers_to_scan() -> list[str]:
             f"Re-probe di {len(_dead_tickers)} ticker esclusi: reinclusi in questa scansione"
         )
         return list(STOCKS)
-    return [t for t in STOCKS if t not in _dead_tickers]
+    alive = [t for t in STOCKS if t not in _dead_tickers]
+    if not alive:
+        logger.warning("Tutti i ticker risultano esclusi: scansione dell'universo completo")
+        return list(STOCKS)
+    return alive
+
+
+def _is_degenerate(failures: int, scanned: int) -> bool:
+    return scanned > 0 and failures / scanned > DEGENERATE_FAILURE_RATIO
 
 
 def _update_fail_streaks(still_failing: list[str], scanned: list[str]) -> None:
     """Aggiorna i contatori di fallimento consecutivo e la blacklist."""
     failing_set = set(still_failing)
+    count_failures = not _is_degenerate(len(failing_set), len(scanned))
     for ticker in scanned:
         if ticker in failing_set:
+            if not count_failures:
+                continue
             _fail_streak[ticker] = _fail_streak.get(ticker, 0) + 1
             if (
                 _fail_streak[ticker] >= DEAD_TICKER_THRESHOLD
@@ -618,7 +633,7 @@ def scan_all() -> None:
 
     # Self-heal: se più della metà dei download è fallita, la causa più
     # probabile è la cache yfinance corrotta. Pulisco i lock e notifico.
-    if len(tickers) and download_failures / len(tickers) > 0.5:
+    if _is_degenerate(download_failures, len(tickers)):
         logger.warning(
             f"Scansione degenerata: {download_failures}/{len(tickers)} download falliti "
             f"— pulisco cache yfinance, prossimo slot ripartirà pulito"
