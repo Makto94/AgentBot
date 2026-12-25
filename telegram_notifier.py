@@ -35,7 +35,8 @@ def _post(text: str, bot_token: str, chat_id: str) -> bool:
         logger.error(f"Telegram errore: {resp.status_code} {resp.text}")
         return False
     except Exception as e:
-        logger.error(f"Telegram errore di rete: {e}")
+        # Le eccezioni di requests riportano l'URL, che contiene il token.
+        logger.error(f"Telegram errore di rete: {str(e).replace(bot_token, '***')}")
         return False
 
 
