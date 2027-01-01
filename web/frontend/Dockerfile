@@ -11,7 +11,7 @@ COPY . .
 RUN npm run build
 
 # Production stage
-FROM nginx:1.31.10-alpine
+FROM nginx:1.31.11-alpine
 
 COPY --from=builder /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
